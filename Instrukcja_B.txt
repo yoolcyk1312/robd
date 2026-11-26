@@ -1,0 +1,77 @@
+﻿KOMPUTER B — druga instancja Oracle
+
+1. przygotuj Windows i programy
+Zapisz MPK_Wroclaw_od_zera.zip w folderze Pobrane. Potrzebujesz aktualnego Windows 11 x64 z włączoną wirtualizacją, uprawnień administratora i internetu do pobrania programów oraz obrazu Oracle. Na czas pokazu oba komputery muszą być włączone.
+
+Otwórz PowerShell jako administrator. Wklej:
+
+wsl --install --no-distribution
+
+Zapisz otwartą pracę i uruchom komputer ponownie. Po restarcie otwórz PowerShell jako administrator. Wklejaj polecenia po jednym. Jeśli instalator zgłosi błąd, zatrzymaj się przy tym poleceniu.
+
+wsl --update
+winget install --exact --id Docker.DockerDesktop --accept-package-agreements --accept-source-agreements
+winget install --exact --id Tailscale.Tailscale --accept-package-agreements --accept-source-agreements
+
+Otwórz Docker Desktop z menu Start, zaakceptuj warunki i poczekaj na uruchomienie silnika. Użyj kontenerów Linux i silnika WSL 2. Jeśli instalator poprosi o restart, wykonaj go teraz.
+Otwórz NOWE okno PowerShell jako administrator. Wklej:
+
+docker info --format '{{.OSType}}'
+docker compose version
+& "$env:ProgramFiles\Tailscale\tailscale.exe" up
+
+Pierwsze polecenie ma wypisać linux, drugie wersję Compose. Dokończ logowanie Tailscale w przeglądarce. A i B muszą być widoczne w tej samej sieci Tailscale.
+
+2. rozpakuj projekt
+W tym samym oknie wklej cały blok. Folder docelowy to MPK_od_zera w Twoim profilu użytkownika. Blok wykonujesz raz.
+
+$ErrorActionPreference = 'Stop'
+$downloads = (New-Object -ComObject Shell.Application).NameSpace('shell:Downloads').Self.Path
+$zip = Join-Path $downloads 'MPK_Wroclaw_od_zera.zip'
+$dest = Join-Path $env:USERPROFILE 'MPK_od_zera'
+if (!(Test-Path -LiteralPath $zip -PathType Leaf)) { throw "Zapisz ZIP jako $zip" }
+if (Test-Path -LiteralPath $dest) { throw "Folder już istnieje: $dest. Jeżeli projekt jest rozpakowany, przejdź do kroku 3." }
+Unblock-File -LiteralPath $zip
+Expand-Archive -LiteralPath $zip -DestinationPath $dest
+Set-Location -LiteralPath "$dest\MPK"
+
+3. uruchom Oracle na B
+Wklej:
+
+Set-Location -LiteralPath "$env:USERPROFILE\MPK_od_zera\MPK"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\start.ps1 -Rola B
+
+Przy pierwszym uruchomieniu wpisz własne hasło SYSTEM dla B. Zapisz je. Poczekaj na komunikat „Oracle B gotowy”. Skrypt pobiera obraz Oracle, tworzy bazę i zapisuje dane w wolumenie Dockera.
+
+4. przekaż dane komputerowi A
+Odczytaj adres B:
+
+& "$env:ProgramFiles\Tailscale\tailscale.exe" ip -4
+
+Przekaż osobie na A ten adres 100.x.x.x oraz prywatnie hasło SYSTEM dla B. Poproś ją o adres Tailscale komputera A. W PowerShellu administratora wklej cały blok, a następnie podaj otrzymany adres A:
+
+$ipA = [ipaddress](Read-Host 'Adres Tailscale komputera A')
+$ipB = (& "$env:ProgramFiles\Tailscale\tailscale.exe" ip -4 | Select-Object -First 1).Trim()
+$rule = Get-NetFirewallRule -Name 'MPK-Oracle-B-1521' -ErrorAction SilentlyContinue
+if ($rule) {
+    $rule | Get-NetFirewallAddressFilter | Set-NetFirewallAddressFilter -LocalAddress $ipB -RemoteAddress $ipA.IPAddressToString
+    $rule | Enable-NetFirewallRule
+} else {
+    New-NetFirewallRule -Name 'MPK-Oracle-B-1521' -DisplayName 'MPK Oracle z komputera A' -Direction Inbound -Action Allow -Protocol TCP -LocalPort 1521 -LocalAddress $ipB -RemoteAddress $ipA.IPAddressToString -Profile Any
+}
+
+Pozostaw uruchomione Docker Desktop i Tailscale. Możesz zamknąć PowerShell. Import i panel obsługuje osoba na A.
+
+5. kolejne uruchomienie
+Po włączeniu komputera otwórz Docker Desktop i połącz Tailscale. Powtórz krok 3. Start korzysta z istniejących danych. Jeżeli zmienił się adres A lub B, powtórz krok 4 z aktualnymi adresami.
+
+Aby zatrzymać tylko bazę projektu po pokazie:
+
+Set-Location -LiteralPath "$env:USERPROFILE\MPK_od_zera\MPK"
+docker compose -p mpk_od_zera_b stop
+
+Jeśli start się zatrzymał, sprawdź komunikat Oracle:
+
+docker compose -p mpk_od_zera_b logs --tail 60 oracle
+
+Komunikat o zajętym porcie 1521 oznacza, że korzysta z niego inny proces. Sprawdź: docker ps --format "table {{.Names}}\t{{.Ports}}". Jeżeli to Twój poprzedni kontener Oracle, zatrzymaj go w Docker Desktop i powtórz krok 3.

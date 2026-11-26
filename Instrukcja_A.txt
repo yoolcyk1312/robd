@@ -1,0 +1,133 @@
+﻿KOMPUTER A — Oracle, import i panel
+
+1. przygotuj Windows i programy
+Zapisz MPK_Wroclaw_od_zera.zip w folderze Pobrane. Potrzebujesz aktualnego Windows 11 x64 z włączoną wirtualizacją, uprawnień administratora i internetu do pobrania programów oraz obrazu Oracle. Na czas pokazu oba komputery muszą być włączone.
+
+Otwórz PowerShell jako administrator. Wklej:
+
+wsl --install --no-distribution
+
+Zapisz otwartą pracę i uruchom komputer ponownie. Po restarcie otwórz PowerShell jako administrator. Wklejaj polecenia po jednym. Jeśli instalator zgłosi błąd, zatrzymaj się przy tym poleceniu.
+
+wsl --update
+winget install --exact --id Docker.DockerDesktop --accept-package-agreements --accept-source-agreements
+winget install --exact --id Tailscale.Tailscale --accept-package-agreements --accept-source-agreements
+winget install --exact --id Python.Python.3.12 --accept-package-agreements --accept-source-agreements
+
+Otwórz Docker Desktop z menu Start, zaakceptuj warunki i poczekaj na uruchomienie silnika. Użyj kontenerów Linux i silnika WSL 2. Jeśli instalator poprosi o restart, wykonaj go teraz.
+Otwórz NOWE okno PowerShell jako administrator. Wklej:
+
+docker info --format '{{.OSType}}'
+docker compose version
+& "$env:ProgramFiles\Tailscale\tailscale.exe" up
+
+Pierwsze polecenie ma wypisać linux, drugie wersję Compose. Dokończ logowanie Tailscale w przeglądarce. A i B muszą być widoczne w tej samej sieci Tailscale.
+
+2. rozpakuj projekt
+W tym samym oknie wklej cały blok. Folder docelowy to MPK_od_zera w Twoim profilu użytkownika. Blok wykonujesz raz.
+
+$ErrorActionPreference = 'Stop'
+$downloads = (New-Object -ComObject Shell.Application).NameSpace('shell:Downloads').Self.Path
+$zip = Join-Path $downloads 'MPK_Wroclaw_od_zera.zip'
+$dest = Join-Path $env:USERPROFILE 'MPK_od_zera'
+if (!(Test-Path -LiteralPath $zip -PathType Leaf)) { throw "Zapisz ZIP jako $zip" }
+if (Test-Path -LiteralPath $dest) { throw "Folder już istnieje: $dest. Jeżeli projekt jest rozpakowany, przejdź do kroku 3." }
+Unblock-File -LiteralPath $zip
+Expand-Archive -LiteralPath $zip -DestinationPath $dest
+Set-Location -LiteralPath "$dest\MPK"
+
+3. uruchom lokalną bazę i połącz się z B
+Wklej:
+
+Set-Location -LiteralPath "$env:USERPROFILE\MPK_od_zera\MPK"
+& "$env:ProgramFiles\Tailscale\tailscale.exe" ip -4
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\start.ps1 -Rola A
+
+Przekaż osobie na B adres 100.x.x.x wyświetlony przez pierwsze polecenie Tailscale. Przy pierwszym starcie ustal i zapisz własne hasło SYSTEM dla A. Poczekaj na „Oracle A gotowy”.
+Gdy B skończy krok 4 swojej instrukcji, odbierz adres Tailscale B oraz hasło SYSTEM dla B. Wklej:
+
+$b = (Read-Host 'Adres Tailscale komputera B').Trim()
+if (!(Test-NetConnection -ComputerName $b -Port 1521 -InformationLevel Quiet)) { throw 'Brak połączenia. Sprawdź Oracle B, adresy i krok 4 instrukcji B.' }
+Set-Content -LiteralPath .\host-b.txt -Value $b -Encoding ascii
+
+4. przygotuj środowisko i obie bazy
+Wklejaj po jednym poleceniu. Kontynuuj po udanym zakończeniu poprzedniego.
+
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r .\requirements.txt
+.\.venv\Scripts\python.exe -m mpk init --host-b $b
+
+Dla MPK_OWNER i MPK_LINK_READER wybierz po 12–30 znaków. Dopuszczalne są litery, cyfry i znaki _#!@%+-. Program poprosi kolejno o cztery hasła. Przy wpisywaniu pole hasła pozostaje puste na ekranie.
+  1) MPK_OWNER — ustal wspólne hasło właściciela schematu dla A i B. Zapisz je do importu, panelu i pomiarów.
+  2) MPK_LINK_READER — ustal drugie, osobne hasło dla łącza.
+  3) SYSTEM pod adresem B — wpisz hasło od osoby na B.
+  4) SYSTEM na 127.0.0.1 — wpisz swoje hasło SYSTEM z kroku 3.
+Dla dwóch nowych kont użyj 12–30 znaków, z dużymi i małymi literami oraz cyframi. Potwierdzeniem jest „Utworzono schematy, widoki i działające łącze MPK_B”.
+
+5. zaimportuj rozkłady
+Wybierz jedną parę. Obie procedury zachowują historię i ustawiają drugie wydanie jako rozkład aktywny.
+
+Do odtworzenia listopadowego pokazu pobierz wydania 16 i 23 listopada 2026:
+
+.\.venv\Scripts\python.exe .\listopad.py
+
+Po komunikacie „Gotowe” dla obu plików wklej:
+
+.\.venv\Scripts\python.exe -m mpk import --host-b $b .\dane\Wroclaw_2026-11-16.zip .\dane\Wroclaw_2026-11-23.zip
+
+Jeżeli portal miasta jest niedostępny lub chcesz zacząć od danych dołączonych do ZIP, wklej zamiast tego jedno polecenie:
+
+.\.venv\Scripts\python.exe -m mpk import --host-b $b .\dane\Wroclaw_2025-11-24.zip .\dane\Wroclaw_2026-02-02.zip
+
+Wpisz hasło MPK_OWNER. Poczekaj na zapis obu wydań na obu komputerach. Po przerwaniu importu ponów import od przerwanego pliku. Podczas importu nie uruchamiaj drugiego importu ani pomiarów.
+
+6. sprawdź bazę i otwórz panel
+
+.\.venv\Scripts\python.exe -m mpk verify
+
+Wpisz MPK_OWNER. Sprawdź identyczne SHA-256 na A i B, zerową część wspólną linii, kursów i postojów, zgodne kopie słowników oraz przykładowy przystanek z odjazdami z obu węzłów. Następnie wklej:
+
+.\.venv\Scripts\python.exe -m mpk web
+
+Podaj MPK_OWNER i zostaw to okno otwarte. W przeglądarce otwórz http://127.0.0.1:8501. W zakładce Historia wybierz oba zaimportowane wydania. Panel zatrzymasz przez Ctrl+C.
+
+7. wykonaj test panelu i pomiary do raportu
+Przy otwartym panelu uruchom drugie okno PowerShell. Wklej:
+
+Set-Location -LiteralPath "$env:USERPROFILE\MPK_od_zera\MPK"
+$b = (Get-Content -LiteralPath .\host-b.txt -Raw).Trim()
+.\.venv\Scripts\python.exe .\test_panel.py
+
+Po zakończeniu testu pozostaw panel bez ruchu. Wklej:
+
+.\.venv\Scripts\python.exe -m mpk experiment --host-b $b
+
+Podaj MPK_OWNER. Program wypisze folder wyników. W pliku wyniki.xlsx znajdziesz czasy zapytań lokalnych i przez łącze. CSV zawierają surowe próby oraz wyniki COMMIT, ROLLBACK i synchronizacji. Do raportu weź wyniki z tego przebiegu. Aby otworzyć najnowszy skoroszyt:
+
+$run = Get-ChildItem .\wyniki -Directory | Sort-Object Name -Descending | Select-Object -First 1
+Invoke-Item (Join-Path $run.FullName 'wyniki.xlsx')
+
+Jeżeli chcesz zachować świeże obserwacje z zakładki GPS na B, po zakończeniu pomiarów wklej:
+
+.\.venv\Scripts\python.exe -m mpk gps-save --host-b $b
+
+Powtórz gps-save po zmianie pozycji pojazdów. Każde wywołanie zapisuje świeżą próbkę. W panelu wybierz GPS → Archiwum węzła B → numer boczny → Pokaż historię położeń. Mapa i tabela pokazują zapisane obserwacje w kolejności czasu UTC. Starsze strony otworzysz pod tabelą.
+
+Źródła sprawozdania i diagram są w folderze raport. W Overleaf ustaw main.tex i kompilator XeLaTeX. Wcześniejsza tabela z listopada dotyczy wskazanego w niej archiwum. Własne wyniki opisz z nazwą i skrótem użytego wydania.
+
+8. kolejne uruchomienie
+Najpierw uruchom B, połącz Tailscale i otwórz Docker Desktop na A. W nowym PowerShellu wklejaj po kolei:
+
+Set-Location -LiteralPath "$env:USERPROFILE\MPK_od_zera\MPK"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\start.ps1 -Rola A
+.\.venv\Scripts\python.exe -m mpk web
+
+Po pokazie zatrzymaj panel przez Ctrl+C, a lokalną bazę poleceniem:
+
+docker compose -p mpk_od_zera_a stop
+
+Jeśli A nie startuje, w folderze projektu wykonaj:
+docker compose -p mpk_od_zera_a logs --tail 60 oracle
+docker ps --format "table {{.Names}}\t{{.Ports}}"
+
+Jeżeli port 1521 zajmuje Twój stary kontener Oracle, zatrzymaj go w Docker Desktop i ponów start. Jeżeli zmienił się adres B, powtórz zapis adresu z kroku 3 i polecenie init z kroku 4 z dotychczasowymi hasłami, aby odtworzyć łącze. Zachowaj lokalne pliki .env obu komputerów do ponownego startu.
